@@ -17,13 +17,7 @@ function EnrollPage() {
     const { user } = useAuth();
     const navigate = useNavigate();
 
-    const studentId = getCookie("studentId");
-    function getCookie(name) {
-        const matches = document.cookie.match(
-            new RegExp('(?:^|; )' + name + '=([^;]*)')
-        );
-        return matches ? decodeURIComponent(matches[1]) : null;
-    }
+    const studentId = user?.id;
 
 
     // 서버에서 과목 목록 가져오기
@@ -93,29 +87,41 @@ function EnrollPage() {
         setSelectedTime(prev => prev === time ? "" : time);
     };
 
-    const handleSubmit = (e) => {
+    const handleSubmit = async (e) => {
         e.preventDefault();
         if (!course || !teacher || !days || !selectedTime) {
             alert("모든 항목을 입력해주세요!");
             return;
-        } else {
-            // 프론트에서 days를 숫자 배열로 전송합니다. (예: [1,3,5])
-            const mapDays = {
-                "월수금": [1, 3, 5],
-                "화목": [2, 4]
-            };
-            const numericDays = mapDays[days] || [];
+        }
 
-            axios.post(`${API_URL}/enroll/enroll`, {
+        if (!studentId) {
+            alert("로그인이 필요합니다!");
+            navigate("/login");
+            return;
+        }
+
+        // 프론트에서 days를 숫자 배열로 전송합니다. (예: [1,3,5])
+        const mapDays = {
+            "월수금": [1, 3, 5],
+            "화목": [2, 4]
+        };
+        const numericDays = mapDays[days] || [];
+
+        try {
+            await axios.post(`${API_URL}/enroll/enroll`, {
                 studentId: Number(studentId),
                 subjectId: courses[course],
                 teacherId: teachers[teacher],
                 days: numericDays,
                 time: selectedTime
-            }).catch(err => console.error("수강신청 실패:", err.response || err));
+            });
+            alert(`신청 완료!\n과정: ${course}\n강사: ${teacher}\n요일: ${days}\n시간: ${selectedTime}`);
+            navigate("/");
+        } catch (err) {
+            console.error("수강신청 실패:", err.response || err);
+            const data = err.response?.data;
+            alert(typeof data === "string" && data ? data : "수강신청에 실패했습니다.");
         }
-        alert(`신청 완료!\n과정: ${course}\n강사: ${teacher}\n요일: ${days}\n시간: ${selectedTime}`);
-        navigate("/");
     };
 
     return (

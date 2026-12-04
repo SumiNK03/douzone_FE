@@ -46,13 +46,13 @@ export default function StudentForm() {
           console.log("학생 회원가입 성공:", response.data);
           alert("학생 회원가입 완료!");
           navigate("/login");
-        } else if (response.status === 409) {
-          alert("이미 존재하는 아이디입니다.");
-        } else if (response.status === 500) {
-          alert("서버 오류가 발생했습니다.");
         }
       })
       .catch((error) => {
+        if (error.response?.status === 409) {
+          alert("이미 존재하는 아이디입니다.");
+          return;
+        }
         console.error("학생 회원가입 실패:", error);
         alert("회원가입 실패! 서버 오류입니다.");
       });
