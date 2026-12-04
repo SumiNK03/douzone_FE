@@ -1,5 +1,8 @@
 import React, { useState, useEffect } from "react";
+import axios from "axios";
 import Calendar from "react-calendar";
+import { API_URL } from "../config/const.js";
+import { useAuth } from "../context/AuthContext";
 import styled from "styled-components";
 import { isSameDay } from "date-fns";
 import "react-calendar/dist/Calendar.css";
@@ -153,29 +156,68 @@ const Legend = () => (
     </LegendContainer>
 );
 
+// "YYYY-MM-DD" -> 로컬 Date (new Date(string)의 UTC 해석으로 하루 밀리는 것 방지)
+const parseYmd = (s) => {
+    if (!s) return null;
+    const [y, m, d] = String(s).split("-").map(Number);
+    if (!y || !m || !d) return null;
+    return new Date(y, m - 1, d);
+};
+
+// "135" -> "월수금"
+const DAY_NAMES = ["일", "월", "화", "수", "목", "금", "토"];
+const patternToKorean = (pattern) =>
+    String(pattern ?? "")
+        .split("")
+        .map((n) => DAY_NAMES[Number(n)] ?? "")
+        .join("");
+
 // 4. ClassRoomPage 컴포넌트
 
 function ClassRoomPage() {
     const [date, setDate] = useState(new Date());
     // classDates는 수업이 있는 날짜들의 Date 객체 배열.
     const [classDates, setClassDates] = useState([]);
+    // 수강 중인 수업 목록 (EnrollmentInfoDto 배열)
+    const [enrollments, setEnrollments] = useState([]);
+    const { user } = useAuth();
+    const studentId = user?.id;
 
     useEffect(() => {
-        // /data/classDates.json에서 데이터를 불러오기
-        fetch("/data/classDates.json")
+        // 로그인 전 / 토큰 로딩 전에는 요청하지 않음
+        if (!studentId) return;
+
+        let cancelled = false;
+
+        axios.get(`${API_URL}/enroll/studentEnrollInfo`, {
+            params: { studentId, status: 1 }
+        })
             .then((res) => {
-                if (!res.ok) {
-                    throw new Error('Network response was not ok');
-                }
-                return res.json();
+                if (cancelled) return;
+                const list = Array.isArray(res.data) ? res.data : [];
+                const dates = [];
+
+                list.forEach((e) => {
+                    const start = parseYmd(e.startDate);
+                    const end = parseYmd(e.endDate);
+                    if (!start || !end) return;
+                    const pattern = String(e.dayOfWeekPattern ?? "");
+
+                    // startDate부터 endDate까지 하루씩 돌며 수업 요일만 수집
+                    for (let d = new Date(start); d <= end; d.setDate(d.getDate() + 1)) {
+                        if (pattern.includes(String(d.getDay()))) {
+                            dates.push(new Date(d));
+                        }
+                    }
+                });
+
+                setEnrollments(list);
+                setClassDates(dates);
             })
-            .then((data) => {
-                // 데이터가 날짜 문자열 배열이라고 가정하고 Date 객체로 변환.
-                const parsedData = data.map(dateString => new Date(dateString));
-                setClassDates(parsedData);
-            })
-            .catch((err) => console.error("Failed to load class dates:", err));
-    }, []);
+            .catch((err) => console.error("수강 정보 불러오기 실패:", err));
+
+        return () => { cancelled = true; };
+    }, [studentId]);
 
     const isClassDay = (tileDate) => {
         // 수업 날짜 배열에 tileDate와 같은 날짜가 있는지 확인합니다.
@@ -221,6 +263,26 @@ function ClassRoomPage() {
                     }}
                 />
             </StyledCalendarWrapper>
+
+            {/* 수강 중인 수업 목록 */}
+            <div className="border border-gray-300 rounded-2xl shadow-md w-[90vw] max-w-[600px] p-6 bg-white flex flex-col gap-4 mb-10">
+                <h2 className="font-bold text-2xl">수강 중인 수업</h2>
+                {enrollments.length === 0 ? (
+                    <p className="text-gray-500">신청한 수업이 없어요.</p>
+                ) : (
+                    enrollments.map((e) => (
+                        <div key={e.enrollmentId} className="border border-gray-300 rounded-xl p-4 flex flex-col gap-1">
+                            <div className="flex items-center justify-between">
+                                <span className="font-semibold text-lg">{e.subjectName}</span>
+                                <span className="text-sm text-gray-600">남은 횟수 {e.leftCount}/{e.count}</span>
+                            </div>
+                            <div className="text-sm text-gray-700">강사: {e.teacherName}</div>
+                            <div className="text-sm text-gray-700">요일: {patternToKorean(e.dayOfWeekPattern)}</div>
+                            <div className="text-sm text-gray-700">기간: {e.startDate} ~ {e.endDate}</div>
+                        </div>
+                    ))
+                )}
+            </div>
         </div>
     );
 }
